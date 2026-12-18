@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PayTrack</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#eef2f3;color:#16252a;padding-bottom:84px}
+header{background:#0f4c4a;color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 14px;font-weight:700;font-size:19px}
+.wrap{padding:12px}
+.card{background:#fff;border-radius:10px;padding:12px;margin-bottom:10px;border:1px solid #d5dde0}
+input{width:100%;padding:12px;margin:4px 0;border:1px solid #b9c5c9;border-radius:8px;font-size:16px}
+button{font-size:16px;font-weight:600;padding:13px;border:0;border-radius:8px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.paid{background:#15803d;color:#fff}.unpaid{background:#c62828;color:#fff}.grey{background:#dfe6e8;color:#16252a}
+.item{display:flex;align-items:center;gap:12px}
+.sym{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-size:24px;font-weight:700;flex:none}
+.g{background:#15803d}.r{background:#c62828}
+.sm{font-size:13px;color:#5b6b70}
+.full{width:100%;margin:5px 0}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #d5dde0;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border-radius:0;padding:17px;color:#5b6b70;border-top:4px solid transparent}
+nav button.on{color:#0f4c4a;border-top-color:#0f4c4a}
+#modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;padding:20px;z-index:9}
+.box{background:#fff;border-radius:12px;padding:16px;width:100%;max-width:380px}
+</style></head><body>
+<header>PayTrack</header><div class="wrap" id="app"></div>
+<nav><button id="t1" onclick="tab(1)">Deliveries</button><button id="t2" onclick="tab(2)">Pending</button></nav>
+<div id="modal"><div class="box" id="mbox"></div></div>
+<script>
+let E=[];try{E=JSON.parse(localStorage.getItem('pt')||'[]')}catch(e){}
+let T=1,P=null,M='UPI',NEW=false,F=null;
+const $=id=>document.getElementById(id);
+const save=()=>{try{localStorage.setItem('pt',JSON.stringify(E))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const R=n=>'₹'+Number(n).toLocaleString('en-IN');
+const rec=e=>e.pay.reduce((s,p)=>s+p.amt,0);
+const pend=e=>Math.max(0,e.amt-rec(e));
+const fd=d=>new Date(d).toLocaleDateString('en-IN',{day:'numeric',month:'short'});
+function modal(h){$('mbox').innerHTML=h;$('modal').style.display='flex'}
+function close(){$('modal').style.display='none'}
+function ask(msg,fn,cls){F=fn;modal(`<p>${msg}</p><div class="row"><button class="grey" onclick="close()">Cancel</button><button class="${cls||'unpaid'}" onclick="close();F()">Yes</button></div>`)}
+function tab(n){T=n;$('t1').className=n==1?'on':'';$('t2').className=n==2?'on':'';draw()}
+function draw(){$('app').innerHTML=T==1?deliv():pendView()}
+function deliv(){
+ const names=[...new Set(E.map(e=>e.name))];
+ return `<div class="card"><input id="nm" list="nl" placeholder="Name" oninput="fill()" autocomplete="off"><datalist id="nl">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+ <input id="ad" placeholder="Address (optional)"><input id="am" type="number" inputmode="decimal" placeholder="Amount ₹">
+ <div class="row" style="margin-top:6px"><button class="paid" onclick="add(1)">✔ Paid</button><button class="unpaid" onclick="add(0)">– Not paid</button></div></div>`
+ +(E.length?[...E].reverse().map(row).join(''):'<p class="sm" style="text-align:center">No deliveries yet. Add the first one above.</p>');
+}
+function fill(){const n=$('nm').value.trim().toLowerCase();const e=[...E].reverse().find(x=>x.name.toLowerCase()==n);if(e&&!$('ad').value)$('ad').value=e.ad||''}
+function row(e){const ok=pend(e)==0,l=e.pay[e.pay.length-1];
+ const note=ok?' · paid '+fd(l.date)+' · '+[...new Set(e.pay.map(p=>p.m))].join('+'):(rec(e)?' · '+R(rec(e))+' of '+R(e.amt)+' received':'');
+ return `<div class="card item" onclick="act('${e.id}')"><div class="sym ${ok?'g':'r'}">${ok?'✔':'–'}</div><div style="flex:1"><b>${esc(e.name)}</b><div class="sm">${esc(e.ad||'')}</div><div class="sm">${fd(e.date)}${note}</div></div><b>${R(e.amt)}</b></div>`}
+function add(paid){
+ const name=$('nm').value.trim(),amt=parseFloat($('am').value);
+ if(!name||!(amt>0)){modal('<p>Please enter a name and an amount.</p><button class="grey full" onclick="close()">OK</button>');return}
+ P={id:Date.now()+'',name,ad:$('ad').value.trim(),amt,date:new Date().toISOString(),pay:[]};
+ if(paid)payAsk(true);
+ else ask(`Save <b>${esc(name)}</b>, ${R(amt)} as <b style="color:#c62828">NOT PAID</b>?`,()=>{E.push(P);save();draw()})}
+function payAsk(isNew){NEW=isNew;M='UPI';const due=pend(P);
+ modal(`<p><b>${esc(P.name)}</b> · pending ${R(due)}</p><div class="row"><button id="mu" class="paid" onclick="setM('UPI')">UPI</button><button id="mc" class="grey" onclick="setM('Cash')">Cash</button></div><p class="sm">Amount received now</p><input id="ra" type="number" inputmode="decimal" value="${due}"><div class="row"><button class="grey" onclick="close()">Cancel</button><button class="paid" onclick="ask2()">Next</button></div>`)}
+function setM(m){M=m;$('mu').className=m=='UPI'?'paid':'grey';$('mc').className=m=='Cash'?'paid':'grey'}
+function ask2(){const a=parseFloat($('ra').value);if(!(a>0))return;const left=Math.max(0,pend(P)-a);
+ modal(`<p>Confirm: <b>${esc(P.name)}</b> paid <b>${R(a)}</b> by <b>${M}</b>?</p><p class="sm">${left?R(left)+' will still be pending':'Fully paid'}</p><div class="row"><button class="grey" onclick="close()">Cancel</button><button class="paid" onclick="savePay(${a})">Yes, confirm</button></div>`)}
+function savePay(a){P.pay.push({amt:a,m:M,date:new Date().toISOString()});if(NEW)E.push(P);save();close();draw()}
+function act(id){P=E.find(x=>x.id==id);
+ modal(`<p><b>${esc(P.name)}</b> · ${R(P.amt)} · ${fd(P.date)}</p><div class="sm">${esc(P.ad||'')}</div>
+ ${pend(P)?'<button class="paid full" onclick="payAsk(false)">Record payment</button>':''}
+ ${P.pay.length?'<button class="unpaid full" onclick="clr()">Mark as not paid</button>':''}
+ <button class="grey full" onclick="del()">Delete</button><button class="grey full" onclick="close()">Close</button>`)}
+function clr(){ask(`Mark <b>${esc(P.name)}</b>, ${R(P.amt)} as <b style="color:#c62828">NOT PAID</b>? Payments recorded so far will be cleared.`,()=>{P.pay=[];save();draw()})}
+function del(){ask(`Delete this delivery of <b>${esc(P.name)}</b>, ${R(P.amt)}?`,()=>{E=E.filter(x=>x!==P);save();draw()})}
+function pendView(){
+ const g={};E.filter(e=>pend(e)>0).forEach(e=>{const k=e.name.toLowerCase();(g[k]=g[k]||{n:e.name,l:[]}).l.push(e)});
+ const ks=Object.keys(g);let tot=0;
+ const cards=ks.map(k=>{const s=g[k].l.reduce((a,e)=>a+pend(e),0);tot+=s;
+  return `<div class="card"><div class="item"><b style="flex:1">${esc(g[k].n)}</b><b style="color:#c62828">${R(s)}</b></div>`+g[k].l.map(e=>`<div class="item sm" style="padding:9px 0;border-top:1px solid #e3e9eb" onclick="act('${e.id}')"><span style="flex:1">${fd(e.date)}${e.ad?' · '+esc(e.ad):''}</span><span>${R(pend(e))}</span></div>`).join('')+'</div>'}).join('');
+ return `<div class="card" style="background:#fde8e8;border-color:#f3b4b4"><b>${ks.length} customer${ks.length==1?'':'s'} · ${R(tot)} pending</b></div>`+(cards||'<p class="sm" style="text-align:center">Nobody owes you anything right now.</p>')}
+tab(1);
+</script></body></html>
